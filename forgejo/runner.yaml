@@ -124,7 +124,12 @@ spec:
             - |
               while true; do
                 sleep 900
-                docker system prune -af --volumes >/dev/null 2>&1 || true
+                # network prune はしない。act_runner がワークフロー用の network を作った直後
+                # (コンテナ起動前)に消してしまい、"network not found" でジョブが失敗する。
+                docker container prune -f >/dev/null 2>&1 || true
+                docker image prune -af >/dev/null 2>&1 || true
+                docker builder prune -af >/dev/null 2>&1 || true
+                docker volume prune -f >/dev/null 2>&1 || true
               done
           env:
             - name: DOCKER_HOST
