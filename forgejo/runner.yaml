@@ -47,6 +47,22 @@ spec:
       storage: 1Gi
   storageClassName: rook-ceph-rbd
 ---
+# dind の /var/lib/docker。ノードのディスクを圧迫しないよう emptyDir ではなく PVC にする。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forgejo-runner-docker
+  namespace: platform-forgejo-runner
+  labels:
+    app.kubernetes.io/part-of: forgejo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: rook-ceph-rbd
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -154,8 +170,8 @@ spec:
               mountPath: /config
       volumes:
         - name: docker-data
-          emptyDir:
-            sizeLimit: 40Gi
+          persistentVolumeClaim:
+            claimName: forgejo-runner-docker
         - name: data
           persistentVolumeClaim:
             claimName: forgejo-runner-data
