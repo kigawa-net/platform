@@ -92,6 +92,26 @@ spec:
           volumeMounts:
             - name: docker-data
               mountPath: /var/lib/docker
+        # 溜まった未使用イメージ・ビルドキャッシュを 15 分ごとに掃除する(No space left on device 対策)。
+        - name: docker-prune
+          image: docker:27-cli
+          command: ["sh", "-c"]
+          args:
+            - |
+              while true; do
+                sleep 900
+                docker system prune -af --volumes >/dev/null 2>&1 || true
+              done
+          env:
+            - name: DOCKER_HOST
+              value: tcp://127.0.0.1:2375
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
         - name: runner
           image: code.forgejo.org/forgejo/runner:13.2.2@sha256:a8543a45fe62bebef0534d5c223cf485d3294e6dd2e42a82dbcbfd40c54a6a22
           command: ["/bin/sh", "-c"]
@@ -134,7 +154,8 @@ spec:
               mountPath: /config
       volumes:
         - name: docker-data
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 40Gi
         - name: data
           persistentVolumeClaim:
             claimName: forgejo-runner-data
