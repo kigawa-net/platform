@@ -1,0 +1,88 @@
+# Forgejo 用 PostgreSQL(専用インスタンス)。
+# パスワードは Secret forgejo-db の key password(手動作成。README 参照)。
+apiVersion: v1
+kind: Service
+metadata:
+  name: forgejo-postgres
+  namespace: platform-forgejo
+  labels:
+    app.kubernetes.io/name: forgejo-postgres
+    app.kubernetes.io/part-of: forgejo
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: forgejo-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: forgejo-postgres
+  namespace: platform-forgejo
+  labels:
+    app.kubernetes.io/name: forgejo-postgres
+    app.kubernetes.io/part-of: forgejo
+spec:
+  serviceName: forgejo-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: forgejo-postgres
+        app.kubernetes.io/part-of: forgejo
+    spec:
+      securityContext:
+        fsGroup: 999
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: forgejo
+            - name: POSTGRES_USER
+              value: forgejo
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: forgejo-db
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "forgejo", "-d", "forgejo"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "forgejo", "-d", "forgejo"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: rook-ceph-rbd
+        resources:
+          requests:
+            storage: 10Gi

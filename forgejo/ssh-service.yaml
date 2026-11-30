@@ -1,0 +1,18 @@
+# Git over SSH。LoadBalancer VIP(kube-vip)を払い出す。外部公開はしない(設計書 D-14)。
+# Forgejo の内蔵 SSH サーバーは非 root のため 2222 で待ち受け、Service で 22 に変換する。
+apiVersion: v1
+kind: Service
+metadata:
+  name: forgejo-ssh
+  namespace: platform-forgejo
+  labels:
+    app.kubernetes.io/name: forgejo
+    app.kubernetes.io/part-of: forgejo
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: forgejo
+  ports:
+    - name: ssh
+      port: 22
+      targetPort: 2222

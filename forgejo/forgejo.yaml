@@ -1,0 +1,194 @@
+# Forgejo 本体。秘密は app.ini に書かず、Secret から FORGEJO__section__KEY の env で渡す。
+#   forgejo-db      : password
+#   forgejo-secrets : secret-key / internal-token / jwt-secret / lfs-jwt-secret
+#   forgejo-oidc    : client-secret(auth source 登録用。/bootstrap-secrets に読み取り専用でマウント)
+#   forgejo-admin   : password(初期管理者用。同上)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: forgejo-config
+  namespace: platform-forgejo
+  labels:
+    app.kubernetes.io/part-of: forgejo
+data:
+  app.ini: |
+    APP_NAME = kigawa.net Git
+    RUN_USER = git
+    WORK_PATH = /data/gitea
+    RUN_MODE = prod
+
+    [server]
+    PROTOCOL = http
+    DOMAIN = git.kigawa.net
+    ROOT_URL = https://git.kigawa.net/
+    HTTP_PORT = 3000
+    SSH_DOMAIN = git.kigawa.net
+    SSH_PORT = 22
+    START_SSH_SERVER = true
+    SSH_LISTEN_PORT = 2222
+    LFS_START_SERVER = true
+    OFFLINE_MODE = true
+
+    [database]
+    DB_TYPE = postgres
+    HOST = forgejo-postgres:5432
+    NAME = forgejo
+    USER = forgejo
+
+    [repository]
+    ROOT = /data/git/repositories
+
+    [security]
+    INSTALL_LOCK = true
+
+    [service]
+    DISABLE_REGISTRATION = true
+    REQUIRE_SIGNIN_VIEW = true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forgejo
+  namespace: platform-forgejo
+  labels:
+    app.kubernetes.io/name: forgejo
+    app.kubernetes.io/part-of: forgejo
+spec:
+  selector:
+    app.kubernetes.io/name: forgejo
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: forgejo
+  namespace: platform-forgejo
+  labels:
+    app.kubernetes.io/name: forgejo
+    app.kubernetes.io/part-of: forgejo
+spec:
+  serviceName: forgejo
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: forgejo
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: forgejo
+        app.kubernetes.io/part-of: forgejo
+    spec:
+      initContainers:
+        # app.ini を PVC 上へ配置(Forgejo が書き込むため ConfigMap 直マウントは不可)。
+        # 毎回 ConfigMap の内容で上書きする(秘密は含まれない)。
+        - name: init-config
+          image: codeberg.org/forgejo/forgejo:17.0.2
+          command:
+            - sh
+            - -c
+            - |
+              mkdir -p /data/gitea/conf
+              cp /config/app.ini /data/gitea/conf/app.ini
+              chown 1000:1000 /data/gitea /data/gitea/conf /data/gitea/conf/app.ini
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /config
+      containers:
+        - name: forgejo
+          image: codeberg.org/forgejo/forgejo:17.0.2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+            - name: ssh
+              containerPort: 2222
+          env:
+            - name: USER_UID
+              value: "1000"
+            - name: USER_GID
+              value: "1000"
+            - name: FORGEJO__database__PASSWD
+              valueFrom:
+                secretKeyRef:
+                  name: forgejo-db
+                  key: password
+            - name: FORGEJO__security__SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: forgejo-secrets
+                  key: secret-key
+            - name: FORGEJO__security__INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: forgejo-secrets
+                  key: internal-token
+            - name: FORGEJO__server__LFS_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: forgejo-secrets
+                  key: lfs-jwt-secret
+            - name: FORGEJO__oauth2__JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: forgejo-secrets
+                  key: jwt-secret
+          readinessProbe:
+            httpGet:
+              path: /api/healthz
+              port: 3000
+            periodSeconds: 10
+          # 初回起動時の DB マイグレーションは Ceph の fsync 遅延で数分〜十数分かかる。
+          # その間 liveness に kill されないよう startupProbe で最大 20 分待つ。
+          startupProbe:
+            httpGet:
+              path: /api/healthz
+              port: 3000
+            periodSeconds: 10
+            failureThreshold: 120
+          livenessProbe:
+            httpGet:
+              path: /api/healthz
+              port: 3000
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            # 初期セットアップ用(auth source 登録・管理者作成)。CLI が Pod 内から読む。
+            - name: bootstrap-secrets
+              mountPath: /bootstrap-secrets
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: forgejo-config
+        - name: bootstrap-secrets
+          projected:
+            sources:
+              - secret:
+                  name: forgejo-oidc
+                  items:
+                    - {key: client-secret, path: oidc-client-secret}
+              - secret:
+                  name: forgejo-admin
+                  items:
+                    - {key: password, path: admin-password}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: rook-ceph-rbd
+        resources:
+          requests:
+            storage: 20Gi
