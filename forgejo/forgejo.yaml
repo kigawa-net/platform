@@ -44,6 +44,9 @@ data:
     [service]
     DISABLE_REGISTRATION = true
     REQUIRE_SIGNIN_VIEW = true
+
+    [actions]
+    DEFAULT_ACTIONS_URL = https://github.com
 ---
 apiVersion: v1
 kind: Service
