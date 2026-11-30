@@ -30,7 +30,7 @@ Namespace 作成後、以下の Secret を `openssl rand` で作る。
 | `forgejo-admin` | `password` |
 
 1. Keycloak(realm `develop`)に confidential client `forgejo` を作る。Standard Flow のみ有効、redirect URI `https://git.kigawa.net/user/oauth2/keycloak/callback`、secret は `forgejo-oidc` と同じ値。
-2. Forgejo Pod 内で(secret は `/bootstrap-secrets/` から読む):
+2. 一時的に StatefulSet へ projected volume `bootstrap-secrets`(Secret `forgejo-oidc` の `client-secret` → `oidc-client-secret`、`forgejo-admin` の `password` → `admin-password`)を `/bootstrap-secrets` に読み取り専用でマウントして apply し、Forgejo Pod 内で CLI を実行する。**完了後は必ず volume / volumeMount を外して再 apply する(恒久的にマウントしない)**:
    ```sh
    forgejo admin auth add-oauth --name keycloak --provider openidConnect --key forgejo \
      --secret "$(cat /bootstrap-secrets/oidc-client-secret)" \
@@ -44,7 +44,6 @@ Namespace 作成後、以下の Secret を `openssl rand` で作る。
 ## 未決
 
 - Secret を Bitwarden Secrets Manager(BitwardenSecret CRD)へ移行する。kigawa-net-k8s 側の `TARGET_NAMESPACES` には `platform-forgejo` を追加済みだが、BitwardenSecret は未作成。
-- `/bootstrap-secrets` マウントは初期セットアップ用。完了後に外すか検討。
 - Keycloak ユーザーの初回ログイン時の管理者権限・アカウント紐付け方針(`DISABLE_REGISTRATION=true` のため、OAuth の自動登録設定 `[oauth2_client] ENABLE_AUTO_REGISTRATION` を決める)。
 - LFS: サーバーは有効だが Push Mirror 対象外(設計書 D-05)。保存先は PVC のまま。
 - SSH の外部経路: 外部公開しない(D-14)。VIP は kube-vip が払い出す(内部)。WireGuard 経由の到達性は未検証。
