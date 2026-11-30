@@ -32,7 +32,11 @@ data:
     container:
       docker_host: tcp://127.0.0.1:2375
       privileged: false
-      valid_volumes: []
+      # ジョブ内の docker CLI は既定で /var/run/docker.sock を見る。dind の unix ソケットを
+      # ジョブコンテナにマウントして、docker build / buildx がそのまま動くようにする。
+      options: "--volume /var/run/docker.sock:/var/run/docker.sock"
+      valid_volumes:
+        - /var/run/docker.sock
 ---
 # runner の登録情報(/data/.runner)を保持する。Pod 再作成で再登録しないために必要。
 apiVersion: v1
@@ -47,7 +51,7 @@ spec:
     - ReadWriteOnce
   resources:
     requests:
-      storage: 1Gi
+      storage: 5Gi
   storageClassName: rook-ceph-rbd
 ---
 # dind の /var/lib/docker。ノードのディスクを圧迫しないよう emptyDir ではなく PVC にする。
@@ -95,6 +99,7 @@ spec:
           image: docker:27-dind
           args:
             - --host=tcp://0.0.0.0:2375
+            - --host=unix:///var/run/docker.sock
             - --tls=false
           env:
             - name: DOCKER_TLS_CERTDIR
