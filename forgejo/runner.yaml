@@ -1,0 +1,143 @@
+# Forgejo Actions runner(Phase 3)。namespace `platform-forgejo-runner`。
+# 構成: Pod 内に dind(privileged)と forgejo-runner の 2 コンテナ。ジョブは dind 上の Docker で実行する。
+#
+# 秘密は Git に入れない。次の Secret は **手動作成**(このファイルには含めない):
+#   forgejo-runner-token : key `token`(runner の登録トークン。Forgejo の管理画面
+#                          または `forgejo-cli actions generate-runner-token` で発行)
+# 登録は初回起動時のみ行い、結果は PVC の /data/.runner に残る。以降はトークン不要。
+#
+# ServiceAccount は専用のものを作らず、namespace の `default` を使う(API へのアクセスは不要)。
+# Namespace `platform-forgejo-runner` は別途作成済みの前提(手動作成)。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: forgejo-runner-config
+  namespace: platform-forgejo-runner
+  labels:
+    app.kubernetes.io/part-of: forgejo
+data:
+  config.yml: |
+    log:
+      level: info
+    runner:
+      file: /data/.runner
+      capacity: 4
+      labels:
+        - "ubuntu-latest:docker://node:20-bookworm"
+        - "ubuntu-24.04:docker://node:20-bookworm"
+        - "docker:docker://node:20-bookworm"
+    container:
+      docker_host: tcp://127.0.0.1:2375
+      privileged: false
+      valid_volumes: []
+---
+# runner の登録情報(/data/.runner)を保持する。Pod 再作成で再登録しないために必要。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forgejo-runner-data
+  namespace: platform-forgejo-runner
+  labels:
+    app.kubernetes.io/part-of: forgejo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  storageClassName: rook-ceph-rbd
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo-runner
+  namespace: platform-forgejo-runner
+  labels:
+    app.kubernetes.io/name: forgejo-runner
+    app.kubernetes.io/part-of: forgejo
+spec:
+  replicas: 1
+  # PVC が RWO のため Recreate(旧 Pod が /data を離してから新 Pod を起動する)。
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: forgejo-runner
+  template:
+    metadata:
+      labels:
+        app: forgejo-runner
+    spec:
+      securityContext:
+        fsGroup: 1000
+      containers:
+        # ジョブ用の Docker デーモン。privileged が必要。127.0.0.1:2375 は Pod 内のみ(TLS なし)。
+        - name: dind
+          image: docker:27-dind
+          args:
+            - --host=tcp://0.0.0.0:2375
+            - --tls=false
+          env:
+            - name: DOCKER_TLS_CERTDIR
+              value: ""
+          securityContext:
+            privileged: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          volumeMounts:
+            - name: docker-data
+              mountPath: /var/lib/docker
+        - name: runner
+          image: code.forgejo.org/forgejo/runner:13.2.2@sha256:a8543a45fe62bebef0534d5c223cf485d3294e6dd2e42a82dbcbfd40c54a6a22
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              if [ ! -f /data/.runner ]; then
+                forgejo-runner register --no-interactive \
+                  --instance "$GITEA_INSTANCE_URL" \
+                  --token "$GITEA_RUNNER_REGISTRATION_TOKEN" \
+                  --name "$GITEA_RUNNER_NAME" \
+                  --config "$CONFIG_FILE"
+              fi
+              exec forgejo-runner daemon --config "$CONFIG_FILE"
+          env:
+            - name: GITEA_INSTANCE_URL
+              value: http://forgejo.platform-forgejo.svc.cluster.local:3000
+            - name: GITEA_RUNNER_REGISTRATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: forgejo-runner-token # 手動作成(上記参照)
+                  key: token
+            - name: GITEA_RUNNER_NAME
+              value: k8s-runner
+            - name: CONFIG_FILE
+              value: /config/config.yml
+            - name: DOCKER_HOST
+              value: tcp://127.0.0.1:2375
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /config
+      volumes:
+        - name: docker-data
+          emptyDir: {}
+        - name: data
+          persistentVolumeClaim:
+            claimName: forgejo-runner-data
+        - name: config
+          configMap:
+            name: forgejo-runner-config
