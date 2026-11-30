@@ -1,0 +1,22 @@
+# TLS は HAProxy Ingress が終端するので tls: は書かない。
+# git push の大容量に備え、タイムアウト等は Phase 2 以降で調整(設計書 V-05)。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: forgejo
+  namespace: platform-forgejo
+  labels:
+    app.kubernetes.io/part-of: forgejo
+spec:
+  ingressClassName: haproxy
+  rules:
+    - host: git.kigawa.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: forgejo
+                port:
+                  number: 3000
