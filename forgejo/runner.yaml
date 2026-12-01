@@ -22,6 +22,9 @@ data:
     runner:
       file: /data/.runner
       capacity: 4
+      # MAAS のような大きなイメージを RBD 上でビルドすると 3 時間を超える。既定の 3h では
+      # Harbor への push 中に打ち切られるため延ばす。
+      timeout: 6h
       # ジョブのコンテナ。GitHub Actions の ubuntu-latest 相当として、act 用のイメージを使う。
       # node:20-bookworm は sudo / apt が無く、既存ワークフロー(apt-get install など)が動かない。
       labels:
@@ -127,8 +130,7 @@ spec:
                 # network prune はしない。act_runner がワークフロー用の network を作った直後
                 # (コンテナ起動前)に消してしまい、"network not found" でジョブが失敗する。
                 docker container prune -f >/dev/null 2>&1 || true
-                docker image prune -af >/dev/null 2>&1 || true
-                docker builder prune -af >/dev/null 2>&1 || true
+                docker image prune -f >/dev/null 2>&1 || true
                 docker volume prune -f >/dev/null 2>&1 || true
               done
           env:
