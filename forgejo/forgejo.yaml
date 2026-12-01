@@ -22,10 +22,15 @@ data:
     DOMAIN = git.kigawa.net
     ROOT_URL = https://git.kigawa.net/
     HTTP_PORT = 3000
-    SSH_DOMAIN = git.kigawa.net
+    # Web は git.kigawa.net(Ingress)、SSH は git-ssh.kigawa.net(MetalLB 10.0.0.63)に分ける。
+    # 同じホスト名にすると、内部 DNS の *.kigawa.net(10.0.0.240 = Ingress)へ SSH が向いてしまう。
+    SSH_DOMAIN = git-ssh.kigawa.net
     SSH_PORT = 22
     START_SSH_SERVER = true
     SSH_LISTEN_PORT = 2222
+    # step-ca が発行する SSH 証明書の principal(メールアドレス)でユーザーを特定する。
+    # 各ユーザーは Settings > SSH / GPG Keys > Manage SSH Principals に自分のメールを登録する。
+    SSH_AUTHORIZED_PRINCIPALS_ALLOW = email
     LFS_START_SERVER = true
     OFFLINE_MODE = true
 
@@ -142,6 +147,15 @@ spec:
                 secretKeyRef:
                   name: forgejo-secrets
                   key: jwt-secret
+            # step-ca の SSH user CA 公開鍵。Secret が無い間は証明書認証が無効なだけで
+            # Forgejo は起動する(optional)。step-ca の初期化後に Secret を作って再起動する。
+            # 手順は infra/docs/forgejo-oidc-ssh.md。
+            - name: FORGEJO__server__SSH_TRUSTED_USER_CA_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: stepca-ssh-user-ca
+                  key: user_ca.pub
+                  optional: true
           readinessProbe:
             httpGet:
               path: /api/healthz

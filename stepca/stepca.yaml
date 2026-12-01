@@ -1,0 +1,147 @@
+# step-ca: Keycloak OIDC で SSH ユーザー証明書を発行する CA。
+#
+# 認証の流れ:
+#   開発者 -> `step ssh login` -> ブラウザ -> Keycloak(realm develop, MFA)
+#          -> step-ca が SSH user cert を発行(principal はメールアドレス)
+#          -> Forgejo の内蔵 SSH サーバーが cert の principal でユーザーを特定
+#
+# 秘密は Git に置かない。Secret `step-ca-secrets` を手動作成する:
+#   ca-password        : CA の root/intermediate/provisioner 鍵を暗号化するパスワード
+#   oidc-client-secret : Keycloak client `step-ca` の secret
+#
+# CA の実体(暗号化された鍵・DB)は PVC `/home/step` に置く。バックアップは
+# infra/docs/forgejo-oidc-ssh.md を参照。失うと全ユーザーの再ログインが必要になる。
+apiVersion: v1
+kind: Service
+metadata:
+  name: step-ca
+  namespace: platform-stepca
+  labels:
+    app.kubernetes.io/name: step-ca
+    app.kubernetes.io/part-of: step-ca
+  annotations:
+    # MetalLB の自動割当だと DNS VIP(10.0.0.53) を掴むことがあるため固定する。
+    # この VIP は内部 DNS(ca.kigawa.net)からのみ引く。Cloudflare には出さない。
+    metallb.universe.tf/loadBalancerIPs: "10.0.0.64"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: step-ca
+  ports:
+    - name: https
+      port: 443
+      targetPort: 9000
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: step-ca
+  namespace: platform-stepca
+  labels:
+    app.kubernetes.io/name: step-ca
+    app.kubernetes.io/part-of: step-ca
+spec:
+  serviceName: step-ca
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: step-ca
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: step-ca
+        app.kubernetes.io/part-of: step-ca
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      initContainers:
+        # 初回だけ CA を作る。ca.json があれば何もしない(再起動で鍵を作り直さない)。
+        - name: bootstrap
+          image: smallstep/step-ca:0.30.2
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-ec"]
+          env:
+            - name: HOME
+              value: /home/step
+            - name: STEPPATH
+              value: /home/step
+          args:
+            - |
+              if [ ! -f /home/step/config/ca.json ]; then
+                /usr/local/bin/step ca init \
+                  --name "kigawa.net" \
+                  --dns ca.kigawa.net \
+                  --address :9000 \
+                  --provisioner admin \
+                  --password-file /run/secrets/ca-password \
+                  --provisioner-password-file /run/secrets/ca-password \
+                  --ssh
+                /usr/local/bin/step ca provisioner add keycloak --type OIDC --ssh \
+                  --client-id step-ca \
+                  --client-secret "$(cat /run/secrets/oidc-client-secret)" \
+                  --configuration-endpoint https://user.kigawa.net/realms/develop/.well-known/openid-configuration \
+                  --listen-address 127.0.0.1:10000 \
+                  --domain kigawa.net
+              fi
+          volumeMounts:
+            - name: data
+              mountPath: /home/step
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+      containers:
+        - name: step-ca
+          image: smallstep/step-ca:0.30.2
+          imagePullPolicy: IfNotPresent
+          # entrypoint.sh は DOCKER_STEPCA_INIT_* による初期化も行うため、
+          # 明示的に step-ca 本体を起動して挙動を固定する。
+          command: ["/usr/local/bin/step-ca"]
+          args:
+            - /home/step/config/ca.json
+            - --password-file
+            - /run/secrets/ca-password
+          env:
+            - name: HOME
+              value: /home/step
+            - name: STEPPATH
+              value: /home/step
+          ports:
+            - name: https
+              containerPort: 9000
+          # CA の TLS 証明書は自分自身の root で署名されるため、kubelet の
+          # HTTP probe では検証できない。TCP で見る。
+          readinessProbe:
+            tcpSocket:
+              port: 9000
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 9000
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /home/step
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+      volumes:
+        - name: secrets
+          secret:
+            secretName: step-ca-secrets
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: rook-ceph-rbd
+        resources:
+          requests:
+            storage: 1Gi
