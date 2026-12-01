@@ -94,9 +94,9 @@ spec:
       labels:
         app: forgejo-runner
     spec:
-      # worker5 は kubelet / イメージ pull が不安定なため、安定している worker4 に固定する。
+      # worker4 / worker5 は RBD のマウントが不安定なため、dry-run runner と同じ worker3 に固定する。
       nodeSelector:
-        kubernetes.io/hostname: k8s-worker4
+        kubernetes.io/hostname: k8s-worker3
       securityContext:
         fsGroup: 1000
       containers:
