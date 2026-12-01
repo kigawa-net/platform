@@ -94,6 +94,9 @@ spec:
       labels:
         app: forgejo-runner
     spec:
+      # worker5 は kubelet / イメージ pull が不安定なため、安定している worker4 に固定する。
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker4
       securityContext:
         fsGroup: 1000
       containers:
