@@ -61,7 +61,7 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: forgejo-runner-docker
+  name: forgejo-runner-docker-v2
   namespace: platform-forgejo-runner
   labels:
     app.kubernetes.io/part-of: forgejo
@@ -189,7 +189,7 @@ spec:
       volumes:
         - name: docker-data
           persistentVolumeClaim:
-            claimName: forgejo-runner-docker
+            claimName: forgejo-runner-docker-v2
         - name: data
           persistentVolumeClaim:
             claimName: forgejo-runner-data
