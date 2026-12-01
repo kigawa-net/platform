@@ -21,7 +21,7 @@ data:
       level: info
     runner:
       file: /data/.runner
-      capacity: 4
+      capacity: 8
       # MAAS のような大きなイメージを RBD 上でビルドすると 3 時間を超える。既定の 3h では
       # Harbor への push 中に打ち切られるため延ばす。
       timeout: 6h
