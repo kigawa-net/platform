@@ -43,7 +43,9 @@ data:
 
     [service]
     DISABLE_REGISTRATION = true
-    REQUIRE_SIGNIN_VIEW = true
+    # GitHub で public だったリポジトリを、ログインなしでも見られるようにする。
+    # private リポジトリは従来どおりログインが必要。
+    REQUIRE_SIGNIN_VIEW = false
 
     [actions]
     DEFAULT_ACTIONS_URL = https://github.com
