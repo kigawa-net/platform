@@ -1,5 +1,9 @@
-# Git over SSH。LoadBalancer VIP(kube-vip)を払い出す。外部公開はしない(設計書 D-14)。
+# Git over SSH。LoadBalancer VIP(MetalLB)を払い出す。外部公開はしない(設計書 D-14)。
 # Forgejo の内蔵 SSH サーバーは非 root のため 2222 で待ち受け、Service で 22 に変換する。
+#
+# VIP は自動割当に任せない。main-pool(10.0.0.50-10.0.0.99)は DNS VIP の 10.0.0.53 を
+# 含んでおり、自動割当が DNS VIP を掴む事故が起きた(2026-12-02 時点で forgejo-ssh が
+# 10.0.0.53 を保持していた)。内部 DNS は git-ssh.kigawa.net -> 10.0.0.63。
 apiVersion: v1
 kind: Service
 metadata:
@@ -8,6 +12,8 @@ metadata:
   labels:
     app.kubernetes.io/name: forgejo
     app.kubernetes.io/part-of: forgejo
+  annotations:
+    metallb.universe.tf/loadBalancerIPs: "10.0.0.63"
 spec:
   type: LoadBalancer
   selector:
