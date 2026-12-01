@@ -31,6 +31,11 @@ spec:
     - name: https
       port: 443
       targetPort: 9000
+    # step-ca が広告する URL は https://ca.kigawa.net:9000。
+    # クライアントは 443 でも 9000 でも繋げるように両方開ける。
+    - name: ca-direct
+      port: 9000
+      targetPort: 9000
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -52,6 +57,9 @@ spec:
         app.kubernetes.io/name: step-ca
         app.kubernetes.io/part-of: step-ca
     spec:
+      # step-ca は Kubernetes API を使わない。SA トークンのマウントが
+      # イメージの /run と衝突してコンテナが起動できないため無効にする。
+      automountServiceAccountToken: false
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000
@@ -88,6 +96,10 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /home/step
+            # イメージの /run が読み取り専用で、ServiceAccount トークンの
+            # マウントポイントを作れず起動に失敗するため、書き込み可能な emptyDir を置く。
+            - name: run
+              mountPath: /run
             - name: secrets
               mountPath: /run/secrets
               readOnly: true
@@ -129,10 +141,14 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /home/step
+            - name: run
+              mountPath: /run
             - name: secrets
               mountPath: /run/secrets
               readOnly: true
       volumes:
+        - name: run
+          emptyDir: {}
         - name: secrets
           secret:
             secretName: step-ca-secrets
