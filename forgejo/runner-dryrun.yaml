@@ -125,6 +125,8 @@ spec:
           args:
             - |
               set -e
+              # dind が起動しきる前に docker を使うと落ちるため、/ _ping が返るまで待つ
+              until wget -q -O /dev/null http://127.0.0.1:2375/_ping 2>/dev/null; do sleep 1; done
               if [ ! -f /data/.runner ]; then
                 forgejo-runner register --no-interactive \
                   --instance "$GITEA_INSTANCE_URL" \
