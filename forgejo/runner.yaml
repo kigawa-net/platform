@@ -93,6 +93,9 @@ spec:
             - --tls=false
             # ジョブ用ネットワークのアドレスプールを広げる(既定のプールが枯渇するため)
             - --default-address-pool=base=10.200.0.0/14,size=24
+            # Docker Hub のレート制限対策。pull-through キャッシュを経由する。
+            - --registry-mirror=http://registry-mirror.platform-forgejo-runner.svc.cluster.local:5000
+            - --insecure-registry=registry-mirror.platform-forgejo-runner.svc.cluster.local:5000
           env:
             - name: DOCKER_TLS_CERTDIR
               value: ""
