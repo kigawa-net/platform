@@ -130,12 +130,16 @@ spec:
           args:
             - |
               while true; do
-                # 起動直後に 1 回掃除してから、15 分ごとに繰り返す。
+                # 起動直後に 1 回掃除してから、5 分ごとに繰り返す。
+                # buildx のビルドキャッシュ (buildkit) が最大の肥大要因のため
+                # builder prune が必須。これが無いと docker-data (emptyDir) が
+                # 上限に達し、ジョブが無言で落ちる。
                 docker container prune -f >/dev/null 2>&1 || true
                 docker image prune -f >/dev/null 2>&1 || true
+                docker builder prune -f >/dev/null 2>&1 || true
                 docker volume prune -f >/dev/null 2>&1 || true
                 docker network prune -f --filter until=1h >/dev/null 2>&1 || true
-                sleep 900
+                sleep 300
               done
           env:
             - name: DOCKER_HOST
@@ -205,10 +209,11 @@ spec:
       volumes:
         # docker のデータは emptyDir にする。RWO の PVC を Pod 間で付け替えると、
         # 再作成時に RBD の排他ロック/マウントで Pod が起動できなくなるため。
-        # ジョブのたびにイメージを取り直すが、prune sidecar で肥大を抑える。
+        # dind の実測で 20Gi では足りない (buildkit キャッシュで上限到達)。
+        # worker3 のノードディスクには 600Gi 以上の空きがある。
         - name: docker-data
           emptyDir:
-            sizeLimit: 20Gi
+            sizeLimit: 40Gi
         - name: data
           emptyDir:
             sizeLimit: 5Gi
