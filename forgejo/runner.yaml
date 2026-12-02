@@ -129,12 +129,12 @@ spec:
           args:
             - |
               while true; do
-                sleep 900
-                # network prune はしない。act_runner がワークフロー用の network を作った直後
-                # (コンテナ起動前)に消してしまい、"network not found" でジョブが失敗する。
+                # 起動直後に 1 回掃除してから、15 分ごとに繰り返す。
                 docker container prune -f >/dev/null 2>&1 || true
                 docker image prune -f >/dev/null 2>&1 || true
                 docker volume prune -f >/dev/null 2>&1 || true
+                docker network prune -f --filter until=1h >/dev/null 2>&1 || true
+                sleep 900
               done
           env:
             - name: DOCKER_HOST
