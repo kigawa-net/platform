@@ -1,0 +1,77 @@
+# Docker Hub の pull-through キャッシュ。dind の --registry-mirror から使う。
+# レート制限(429)対策。同じイメージの再 pull はキャッシュから返す。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: registry-mirror-data
+  namespace: platform-forgejo-runner
+  labels:
+    app.kubernetes.io/part-of: forgejo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: rook-ceph-rbd
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry-mirror
+  namespace: platform-forgejo-runner
+  labels:
+    app: registry-mirror
+    app.kubernetes.io/part-of: forgejo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: registry-mirror
+  template:
+    metadata:
+      labels:
+        app: registry-mirror
+    spec:
+      containers:
+        - name: registry
+          image: registry:2
+          env:
+            - name: REGISTRY_PROXY_REMOTEURL
+              value: https://registry-1.docker.io
+            - name: REGISTRY_STORAGE_DELETE_ENABLED
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 5000
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/registry
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: registry-mirror-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry-mirror
+  namespace: platform-forgejo-runner
+  labels:
+    app: registry-mirror
+spec:
+  selector:
+    app: registry-mirror
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
