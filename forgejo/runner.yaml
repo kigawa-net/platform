@@ -110,9 +110,12 @@ spec:
           securityContext:
             privileged: true
           resources:
+            # requests は dryrun と同じく小さくし、確実にスケジュールできるようにする。
+            # limits (4 CPU / 6Gi) が実際のビルドに使える上限。全ノードのメモリ
+            # requests が 95% 超で、1Gi の request ではどこにも配置できなかった。
             requests:
-              cpu: 500m
-              memory: 1Gi
+              cpu: 100m
+              memory: 256Mi
             limits:
               cpu: "4"
               memory: 6Gi
