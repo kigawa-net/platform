@@ -78,7 +78,11 @@ spec:
       labels:
         app: forgejo-runner
     spec:
-      # docker-data / data は emptyDir のため RBD を使わない。worker3 は高負荷で
+      # worker3 は kubelet が繰り返し停止し NotReady になるため避ける (2026-12-02)。
+      # docker-data / data は emptyDir のため RBD の配置制約は不要。
+      # dryrun と同じ worker4 に固定する。
+      nodeSelector:
+        kubernetes.io/hostname: k8s-worker4
       securityContext:
         fsGroup: 1000
       containers:
