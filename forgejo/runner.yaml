@@ -78,11 +78,12 @@ spec:
       labels:
         app: forgejo-runner
     spec:
-      # worker3 は kubelet が繰り返し停止し NotReady になるため避ける (2026-12-02)。
-      # docker-data / data は emptyDir のため RBD の配置制約は不要。
-      # dryrun と同じ worker4 に固定する。
+      # worker4 が 2026-12-02 16:34 から kubelet ごと応答しなくなり(SSH も不通)、
+      # ジョブを実行できなくなったため worker3 へ移す。docker-data / data は emptyDir の
+      # ため RBD の配置制約はなく、別ノードへ移しても影響しない。
+      # worker3 はメモリの requests に余裕がある(worker5 は 97%)。
       nodeSelector:
-        kubernetes.io/hostname: k8s-worker4
+        kubernetes.io/hostname: k8s-worker3
       # worker4 に disk-pressure の taint が付いてもスケジュールする。
       # dryrun が同ノードで動いている間はイメージが温まっており、
       # dind の prune sidecar が emptyDir の肥大を抑える。
