@@ -175,6 +175,18 @@ spec:
               mountPath: /data
             - name: config
               mountPath: /config
+      initContainers:
+        # 登録状態 (.runner) は PVC ではなく Secret からコピーする。
+        # RWO PVC は Pod 再作成時に RBD のロックでマウント/アンマウントが詰まるため。
+        - name: seed-runner
+          image: alpine:3.20
+          command: ["sh", "-c", "cp /seed/.runner /data/.runner && chown 1000:1000 /data/.runner"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: runner-state
+              mountPath: /seed
+              readOnly: true
       volumes:
         # docker のデータは emptyDir にする。RWO の PVC を Pod 間で付け替えると、
         # 再作成時に RBD の排他ロック/マウントで Pod が起動できなくなるため。
@@ -183,8 +195,17 @@ spec:
           emptyDir:
             sizeLimit: 20Gi
         - name: data
-          persistentVolumeClaim:
-            claimName: forgejo-runner-data
+          emptyDir:
+            sizeLimit: 5Gi
+        - name: runner-state
+          # 手動作成: kubectl -n platform-forgejo-runner create secret generic forgejo-runner-state --from-file=.runner=<旧 PVC の /data/.runner>
+          # 中身は runner の登録情報 (id/uuid/token)。再登録で runner が増えないよう Secret に固定する。
+          secret:
+            secretName: forgejo-runner-state
+            items:
+              - key: .runner
+                path: .runner
+            defaultMode: 0600
         - name: config
           configMap:
             name: forgejo-runner-config
