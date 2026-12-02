@@ -57,22 +57,6 @@ spec:
       storage: 20Gi
   storageClassName: rook-ceph-rbd
 ---
-# dind の /var/lib/docker。ノードのディスクを圧迫しないよう emptyDir ではなく PVC にする。
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: forgejo-runner-docker-v2
-  namespace: platform-forgejo-runner
-  labels:
-    app.kubernetes.io/part-of: forgejo
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 50Gi
-  storageClassName: rook-ceph-rbd
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -192,9 +176,12 @@ spec:
             - name: config
               mountPath: /config
       volumes:
+        # docker のデータは emptyDir にする。RWO の PVC を Pod 間で付け替えると、
+        # 再作成時に RBD の排他ロック/マウントで Pod が起動できなくなるため。
+        # ジョブのたびにイメージを取り直すが、prune sidecar で肥大を抑える。
         - name: docker-data
-          persistentVolumeClaim:
-            claimName: forgejo-runner-docker-v2
+          emptyDir:
+            sizeLimit: 20Gi
         - name: data
           persistentVolumeClaim:
             claimName: forgejo-runner-data
