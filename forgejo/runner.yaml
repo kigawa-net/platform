@@ -113,15 +113,17 @@ spec:
           securityContext:
             privileged: true
           resources:
-            # requests は dryrun と同じく小さくし、確実にスケジュールできるようにする。
-            # limits (4 CPU / 6Gi) が実際のビルドに使える上限。全ノードのメモリ
-            # requests が 95% 超で、1Gi の request ではどこにも配置できなかった。
+            # requests は小さくし、確実にスケジュールできるようにする。
+            # limits (8 CPU / 12Gi) が実際のビルドに使える上限。全ノードのメモリ
+            # requests が 95% 超のため、大きな request ではどこにも配置できない。
+            # (並列の重い Gradle ビルドで dind が飽和し docker exec が無言で落ちるため、
+            #  capacity 4 と合わせて上限を上げる)
             requests:
               cpu: 100m
               memory: 256Mi
             limits:
-              cpu: "4"
-              memory: 6Gi
+              cpu: "8"
+              memory: 12Gi
           volumeMounts:
             - name: docker-data
               mountPath: /var/lib/docker
