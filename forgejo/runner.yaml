@@ -21,7 +21,9 @@ data:
       level: info
     runner:
       file: /data/.runner
-      capacity: 8
+      # 並列の重いビルド (Gradle × 複数) で dind の API が応答不能になり、
+      # docker exec が無言で落ちる。確実に回すため同時実行を 4 に絞る。
+      capacity: 4
       # MAAS のような大きなイメージを RBD 上でビルドすると 3 時間を超える。既定の 3h では
       # Harbor への push 中に打ち切られるため延ばす。
       timeout: 6h
