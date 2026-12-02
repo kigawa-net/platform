@@ -79,9 +79,6 @@ spec:
         app: forgejo-runner
     spec:
       # docker-data / data は emptyDir のため RBD を使わない。worker3 は高負荷で
-      # cordon されることがあるため、負荷の低い worker1 に固定する。
-      nodeSelector:
-        kubernetes.io/hostname: k8s-worker1
       securityContext:
         fsGroup: 1000
       containers:
