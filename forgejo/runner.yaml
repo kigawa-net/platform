@@ -83,6 +83,12 @@ spec:
       # dryrun と同じ worker4 に固定する。
       nodeSelector:
         kubernetes.io/hostname: k8s-worker4
+      # worker4 に disk-pressure の taint が付いてもスケジュールする。
+      # dryrun が同ノードで動いている間はイメージが温まっており、
+      # dind の prune sidecar が emptyDir の肥大を抑える。
+      tolerations:
+        - key: node.kubernetes.io/disk-pressure
+          operator: Exists
       securityContext:
         fsGroup: 1000
       containers:
