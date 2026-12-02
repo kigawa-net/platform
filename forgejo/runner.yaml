@@ -107,6 +107,8 @@ spec:
             - --host=tcp://0.0.0.0:2375
             - --host=unix:///var/run/docker.sock
             - --tls=false
+            # ジョブ用ネットワークのアドレスプールを広げる(既定のプールが枯渇するため)
+            - --default-address-pool=base=10.200.0.0/14,size=24
           env:
             - name: DOCKER_TLS_CERTDIR
               value: ""
