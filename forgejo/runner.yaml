@@ -171,6 +171,14 @@ spec:
                   --name "$GITEA_RUNNER_NAME" \
                   --config "$CONFIG_FILE"
               fi
+              # act のキャッシュ (/data/.cache) はジョブのたびに増える。runner は自分では消さないため、
+              # 古いものを 1 時間ごとに落とす。消しすぎても次のジョブが取り直すだけで、正しさには影響しない。
+              (
+                while true; do
+                  find /data/.cache/act -mindepth 1 -maxdepth 1 -mmin +90 -exec rm -rf {} + 2>/dev/null || true
+                  sleep 3600
+                done
+              ) &
               exec forgejo-runner daemon --config "$CONFIG_FILE"
           env:
             - name: GITEA_INSTANCE_URL
@@ -218,9 +226,12 @@ spec:
         - name: docker-data
           emptyDir:
             sizeLimit: 40Gi
+        # act はジョブのコンテナやアクションを /data/.cache にためる。実測で 4.2Gi まで増え、
+        # 5Gi の上限に達した Pod が Evicted された (2026-12-05、build が context canceled で落ちた)。
+        # worker3 のノードディスクには 900Gi 近い空きがあるため、上限を広げる。
         - name: data
           emptyDir:
-            sizeLimit: 5Gi
+            sizeLimit: 20Gi
         - name: runner-state
           # 手動作成: kubectl -n platform-forgejo-runner create secret generic forgejo-runner-state --from-file=.runner=<旧 PVC の /data/.runner>
           # 中身は runner の登録情報 (id/uuid/token)。再登録で runner が増えないよう Secret に固定する。
