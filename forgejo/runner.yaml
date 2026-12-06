@@ -141,11 +141,62 @@ spec:
           command: ["sh", "-c"]
           args:
             - |
+              age_minutes() {
+                # "18 minutes ago" / "About an hour ago" / "4 hours ago" -> 分。
+                # 分かれない形式は 0 (=新しい) として扱う。古い側に丸めると
+                # 実行中の builder を孤児と誤判定して消してしまうため。
+                echo "$1" | awk '{
+                  n = -1
+                  if (match($0, /[0-9]+/)) n = substr($0, RSTART, RLENGTH) + 0
+                  if ($0 ~ /second/) { print 0; next }
+                  if ($0 ~ /minute/) { if (n < 0) n = 1; print n; next }
+                  if ($0 ~ /hour/)   { if (n < 0) n = 1; print n * 60; next }
+                  if ($0 ~ /day/)    { if (n < 0) n = 1; print n * 1440; next }
+                  print 0
+                }'
+              }
+
+              # setup-buildx-action が作る builder コンテナはジョブ終了時に
+              # 消えるはずだが、ジョブが cancel / Pod 再起動で消えると残る。
+              # 残った builder は buildx の登録からも外れており
+              # (`docker buildx rm` が "no builder found")、container prune では
+              # 動いているため消えない。state volume だけで 4.5Gi × 数本を占め、
+              # docker-data (emptyDir) を圧迫して "No space left on device" で
+              # ジョブが落ちていた (2026-12-06 実測: 33.2Gi/40Gi)。
+              # builder はジョブとほぼ同時に作られるので、最も近いジョブの
+              # 年齢と 15 分以上ずれていれば対応するジョブが無いとみなす。
+              remove_orphan_builders() {
+                docker ps -a --format '{{.Names}}|{{.RunningFor}}' | awk -F'|' \
+                  '$1 ~ /^buildx_buildkit_builder/ {print $1 "|" $2}' > /tmp/builders.$$
+                docker ps -a --format '{{.Names}}|{{.RunningFor}}' | awk -F'|' \
+                  '$1 ~ /^FORGEJO-ACTIONS-TASK/ {print $2}' > /tmp/jobs.$$
+                while IFS='|' read -r name running; do
+                  [ -n "$name" ] || continue
+                  b=$(age_minutes "$running")
+                  # 年齢が読めない builder は判定できないので触らない
+                  [ "$b" -gt 0 ] || continue
+                  best=999999
+                  while IFS= read -r jrun; do
+                    [ -n "$jrun" ] || continue
+                    j=$(age_minutes "$jrun")
+                    d=$(( b > j ? b - j : j - b ))
+                    [ "$d" -lt "$best" ] && best=$d
+                  done < /tmp/jobs.$$
+                  if [ "$best" -gt 15 ]; then
+                    echo "prune: removing orphan buildx builder $name (age ${b}m, nearest job diff ${best}m)"
+                    docker rm -f "$name" >/dev/null 2>&1 || true
+                    docker volume rm "${name}_state" >/dev/null 2>&1 || true
+                  fi
+                done < /tmp/builders.$$
+                rm -f /tmp/builders.$$ /tmp/jobs.$$
+              }
+
               while true; do
                 # 起動直後に 1 回掃除してから、5 分ごとに繰り返す。
                 # buildx のビルドキャッシュ (buildkit) が最大の肥大要因のため
                 # builder prune が必須。これが無いと docker-data (emptyDir) が
                 # 上限に達し、ジョブが無言で落ちる。
+                remove_orphan_builders
                 docker container prune -f >/dev/null 2>&1 || true
                 docker image prune -f >/dev/null 2>&1 || true
                 docker builder prune -f >/dev/null 2>&1 || true
@@ -230,10 +281,13 @@ spec:
         # docker のデータは emptyDir にする。RWO の PVC を Pod 間で付け替えると、
         # 再作成時に RBD の排他ロック/マウントで Pod が起動できなくなるため。
         # dind の実測で 20Gi では足りない (buildkit キャッシュで上限到達)。
+        # さらに 2026-12-06 に孤児 buildx builder が 13Gi を占めて 40Gi に到達し、
+        # ジョブが "No space left on device" で落ちた。掃除を追加した上で、
+        # 並列ジョブ (capacity 4) のビルドピークを吸収できるように 60Gi にする。
         # worker3 のノードディスクには 600Gi 以上の空きがある。
         - name: docker-data
           emptyDir:
-            sizeLimit: 40Gi
+            sizeLimit: 60Gi
         # act はジョブのコンテナやアクションを /data/.cache にためる。実測で 4.2Gi まで増え、
         # 5Gi の上限に達した Pod が Evicted された (2026-12-05、build が context canceled で落ちた)。
         # worker3 のノードディスクには 900Gi 近い空きがあるため、上限を広げる。
