@@ -156,11 +156,15 @@ spec:
                   name: stepca-ssh-user-ca
                   key: user_ca.pub
                   optional: true
+          # timeout を1秒のままにすると、DB のロック待ちで healthz が遅い瞬間に
+          # readiness が落ち、Ingress が全リクエストに 503 を返す（2026-12-06 実測）。
           readinessProbe:
             httpGet:
               path: /api/healthz
               port: 3000
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           # 初回起動時の DB マイグレーションは Ceph の fsync 遅延で数分〜十数分かかる。
           # その間 liveness に kill されないよう startupProbe で最大 20 分待つ。
           startupProbe:
@@ -169,11 +173,18 @@ spec:
               port: 3000
             periodSeconds: 10
             failureThreshold: 120
+          # CI の実行中に access_token / action_runner の行ロック待ちで healthz が
+          # 数十秒応答しないことがある（2026-12-06 実測: 34 クエリが平均 292 秒待機）。
+          # 既定の timeoutSeconds=1 / failureThreshold=3 だと約 60 秒で kill され、
+          # 実行中の CI ジョブごと Pod が再起動して全 run が死ぬ。ロックが解けるのを
+          # 待てるよう timeout を延ばし、連続失敗の閾値も上げる。
           livenessProbe:
             httpGet:
               path: /api/healthz
               port: 3000
             periodSeconds: 20
+            timeoutSeconds: 15
+            failureThreshold: 9
           resources:
             requests:
               cpu: 100m
