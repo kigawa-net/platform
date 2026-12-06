@@ -130,8 +130,13 @@ spec:
               cpu: 100m
               memory: 256Mi
             limits:
+              # dind は全ジョブ共有。12Gi では並列4ジョブで1ジョブ3Gi程度しか
+              # 使えないため、MySQL service の health check が5分間 healthy に
+              # ならず (2026-12-06 keruta run 2381)、kinfra の gradle が
+              # SIGKILL で落ちる (run 2377/2378) ことがあった。
+              # worker3 は65Gi中27Gi使用 (42%) で余裕がある。
               cpu: "8"
-              memory: 12Gi
+              memory: 24Gi
           volumeMounts:
             - name: docker-data
               mountPath: /var/lib/docker
