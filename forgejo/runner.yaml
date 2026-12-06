@@ -27,6 +27,14 @@ data:
       # MAAS のような大きなイメージを RBD 上でビルドすると 3 時間を超える。既定の 3h では
       # Harbor への push 中に打ち切られるため延ばす。
       timeout: 6h
+      # Forgejo の API 応答待ち。既定 5s では、RBD の書き込みレイテンシが高く
+      # Forgejo の SQL が遅延している間に `failed to fetch task: deadline exceeded`
+      # が連発し、タスク取得そのものが失敗する。60s に延ばして吸収する。
+      fetch_timeout: 60s
+      # タスク取得のポーリング間隔。既定 2s は、各ポーリングで runner の心跳
+      # (`UPDATE action_runner SET last_online`) を発生させ、Forgejo 側の
+      # ロック競合を増やしていた。10s に延ばして負荷を下げる。
+      fetch_interval: 10s
       # ジョブのコンテナ。GitHub Actions の ubuntu-latest 相当として、act 用のイメージを使う。
       # node:20-bookworm は sudo / apt が無く、既存ワークフロー(apt-get install など)が動かない。
       labels:
