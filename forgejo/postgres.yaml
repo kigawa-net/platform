@@ -58,16 +58,25 @@ spec:
                   key: password
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
+          # crash recovery は Ceph RBD の遅延と RWO の付け替えで10分以上かかること
+          # がある。既定の猶予 (30s + 20s x 3 = 90s) だと recovery の途中で kill され、
+          # 恢復が最初からやり直されて永遠に起動できなくなる (2026-12-07 実測:
+          # 「database system is not yet accepting connections」が繰り返され、
+          # forgejo-0 が 424 で全ての API が 503 になった)。
           readinessProbe:
             exec:
               command: ["pg_isready", "-U", "forgejo", "-d", "forgejo"]
-            initialDelaySeconds: 5
+            initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 18
           livenessProbe:
             exec:
               command: ["pg_isready", "-U", "forgejo", "-d", "forgejo"]
-            initialDelaySeconds: 30
+            initialDelaySeconds: 120
             periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 30
           resources:
             requests:
               cpu: 100m
