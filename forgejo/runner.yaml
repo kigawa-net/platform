@@ -135,7 +135,12 @@ spec:
               # ならず (2026-12-06 keruta run 2381)、kinfra の gradle が
               # SIGKILL で落ちる (run 2377/2378) ことがあった。
               # worker3 は65Gi中27Gi使用 (42%) で余裕がある。
-              cpu: "8"
+              # cpu は 12 コア中 6 に抑える。2026-12-10 に dind の重いビルド
+              # (java 413% + wasm-opt 126%) が worker3 の 12 コアを占め、
+              # kubelet がノード status を投稿できず NotReady になった
+              # (dev の kivra が 33 分 Pending)。残りの 6 コアを kubelet と
+              # ホスト側の常駐処理 (Paper / MariaDB) に残す。
+              cpu: "6"
               memory: 24Gi
           volumeMounts:
             - name: docker-data
