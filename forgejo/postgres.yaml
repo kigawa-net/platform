@@ -23,9 +23,9 @@ metadata:
   name: forgejo-postgres
   namespace: platform-forgejo
   # volumeClaimTemplates は作成後に変更できないため、storageClassName を変えた
-  # 最初の同期だけ StatefulSet を作り直す(PVC は残る。pod は数十秒止まる)。
+  # 最初の同期だけ StatefulSet を削除して作り直す(Force が必要。PVC は残る。pod は数十秒止まる)。
   annotations:
-    argocd.argoproj.io/sync-options: Replace=true
+    argocd.argoproj.io/sync-options: Replace=true,Force=true
   labels:
     app.kubernetes.io/name: forgejo-postgres
     app.kubernetes.io/part-of: forgejo
