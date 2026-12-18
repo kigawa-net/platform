@@ -22,6 +22,10 @@ kind: StatefulSet
 metadata:
   name: forgejo-postgres
   namespace: platform-forgejo
+  # volumeClaimTemplates は作成後に変更できないため、storageClassName を変えた
+  # 最初の同期だけ StatefulSet を作り直す(PVC は残る。pod は数十秒止まる)。
+  annotations:
+    argocd.argoproj.io/sync-options: Replace=true
   labels:
     app.kubernetes.io/name: forgejo-postgres
     app.kubernetes.io/part-of: forgejo
@@ -39,6 +43,7 @@ spec:
     spec:
       securityContext:
         fsGroup: 999
+        fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: postgres
           image: postgres:16-alpine
@@ -91,7 +96,7 @@ spec:
         name: data
       spec:
         accessModes: ["ReadWriteOnce"]
-        storageClassName: rook-ceph-rbd
+        storageClassName: rook-ceph-rbd-ssd
         resources:
           requests:
             storage: 10Gi
