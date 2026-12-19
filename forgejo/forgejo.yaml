@@ -188,9 +188,11 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 512Mi
             limits:
-              memory: 2Gi
+              # 2Gi では CI 負荷（actions runner の UpdateTask 洪水など）で OOMKill
+              # が繰り返された（2026-12-18、97 分で3回）。余裕を持たせて 4Gi。
+              memory: 4Gi
           volumeMounts:
             - name: data
               mountPath: /data
