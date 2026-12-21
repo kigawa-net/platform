@@ -37,6 +37,18 @@ spec:
         app.kubernetes.io/name: forgejo-postgres
         app.kubernetes.io/part-of: forgejo
     spec:
+      # main ノードは OpenCode/Gradle が RSS 13GB を握り kernel OOM が常時発生しており、
+      # 2026-12-21 に Forgejo/PostgreSQL が exit 137 で殺された(正本の git が不通になる)。
+      # そのため main 以外へ配置する。
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - main
       securityContext:
         fsGroup: 999
       containers:
@@ -77,11 +89,14 @@ spec:
             periodSeconds: 20
             timeoutSeconds: 5
             failureThreshold: 30
+          # Guaranteed QoS(requests == limits)で oom_score_adj=-997 を得る( forgejo.yaml 参照)。
+          # memory の上限は従来どおり 1Gi。
           resources:
             requests:
-              cpu: 100m
-              memory: 256Mi
+              cpu: "1"
+              memory: 1Gi
             limits:
+              cpu: "1"
               memory: 1Gi
           volumeMounts:
             - name: data
