@@ -91,6 +91,18 @@ spec:
         app.kubernetes.io/name: forgejo
         app.kubernetes.io/part-of: forgejo
     spec:
+      # main ノードは OpenCode/Gradle が RSS 13GB を握り kernel OOM が常時発生しており、
+      # 2026-12-21 に Forgejo/PostgreSQL が exit 137 で殺された(正本の git が不通になる)。
+      # そのため main 以外へ配置する。
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - main
       initContainers:
         # app.ini を PVC 上へ配置(Forgejo が書き込むため ConfigMap 直マウントは不可)。
         # 毎回 ConfigMap の内容で上書きする(秘密は含まれない)。
@@ -103,6 +115,15 @@ spec:
               mkdir -p /data/gitea/conf
               cp /config/app.ini /data/gitea/conf/app.ini
               chown 1000:1000 /data/gitea /data/gitea/conf /data/gitea/conf/app.ini
+          # QoS 判定に init container が含まれる場合でも Guaranteed になるよう、
+          # 本体と同じ上限を付けておく(実行時間はミリ秒単位で実質影響なし)。
+          resources:
+            requests:
+              cpu: "2"
+              memory: 2Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
           volumeMounts:
             - name: data
               mountPath: /data
@@ -185,11 +206,16 @@ spec:
             periodSeconds: 20
             timeoutSeconds: 15
             failureThreshold: 9
+          # Guaranteed QoS(requests == limits)にすることで oom_score_adj=-997 を得る。
+          # Burstable のままだと adj が 1000×(1−request/ノード容量) で 996 付近になり、
+          # main の kernel OOM に真っ先に選ばれていた。memory の上限は従来どおり 2Gi。
+          # CPU に上限を付けるのは Guaranteed の条件を満たすため(2 コアでスロットリングリスクは低い)。
           resources:
             requests:
-              cpu: 100m
-              memory: 256Mi
+              cpu: "2"
+              memory: 2Gi
             limits:
+              cpu: "2"
               memory: 2Gi
           volumeMounts:
             - name: data
