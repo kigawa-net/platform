@@ -54,6 +54,15 @@ data:
 
     [actions]
     DEFAULT_ACTIONS_URL = https://github.com
+
+    # repo-archive は push mirror / archive 生成のキャッシュで、1 日あたり 4〜5 GiB の
+    # .bundle が溜まる (既定は毎日 0 時に 24h 超だけ削除するため、ピークで PVC の 8 割超を
+    # 使い、バックアップも肥大化する)。1 時間ごとに 3h 超を削除してピークを抑える。
+    [cron.archive_cleanup]
+    ENABLED = true
+    RUN_AT_START = true
+    SCHEDULE = @every 1h
+    OLDER_THAN = 3h
 ---
 apiVersion: v1
 kind: Service
