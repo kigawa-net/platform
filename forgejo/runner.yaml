@@ -51,22 +51,6 @@ data:
       valid_volumes:
         - /var/run/docker.sock
 ---
-# runner の登録情報(/data/.runner)を保持する。Pod 再作成で再登録しないために必要。
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: forgejo-runner-data
-  namespace: platform-forgejo-runner
-  labels:
-    app.kubernetes.io/part-of: forgejo
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 20Gi
-  storageClassName: rook-ceph-rbd
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
