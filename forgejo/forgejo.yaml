@@ -63,6 +63,14 @@ data:
     RUN_AT_START = true
     SCHEDULE = @every 1h
     OLDER_THAN = 3h
+
+    [authorized_integration]
+    # Keycloak の OIDC アクセストークンで API を使う (Authorized Integration、所有者 kigawa)。
+    # issuer の user.kigawa.net はクラスタ内 Ingress (10.0.0.240) に解決されるため、
+    # ALLOW_LOCALNETWORKS=true が無いと "can only call allowed HTTP servers ... deny" で拒否される。
+    # ALLOWED_DOMAINS で許可先を Keycloak のホストだけに絞る。
+    ALLOWED_DOMAINS = user.kigawa.net
+    ALLOW_LOCALNETWORKS = true
 ---
 apiVersion: v1
 kind: Service
