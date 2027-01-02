@@ -90,15 +90,36 @@ spec:
         # ジョブ用の Docker デーモン。privileged が必要。127.0.0.1:2375 は Pod 内のみ(TLS なし)。
         - name: dind
           image: docker:27-dind
+          # privileged な dind は cgroup namespace が host になるため、docker が作る
+          # ジョブコンテナは pod の cgroup 外 (/sys/fs/cgroup/docker/<id>) に置かれ、
+          # この container の memory limit はジョブに効かない (2027-01-02 実測)。
+          # その結果、並列 Gradle ビルドが worker3 のメモリを食い尽くし、earlyoom が
+          # 同居 pod の JVM (Minecraft / API 群) を 1 日 74 回 kill した。
+          # pod スライス配下に専用の親 cgroup (docker-builds) を作って memory.max で
+          # 囲み、--cgroup-parent でジョブコンテナをその下に入れる。
+          command: ["sh", "-c"]
           args:
-            - --host=tcp://0.0.0.0:2375
-            - --host=unix:///var/run/docker.sock
-            - --tls=false
-            # ジョブ用ネットワークのアドレスプールを広げる(既定のプールが枯渇するため)
-            - --default-address-pool=base=10.200.0.0/14,size=24
-            # Docker Hub のレート制限対策。pull-through キャッシュを経由する。
-            - --registry-mirror=http://registry-mirror.platform-forgejo-runner.svc.cluster.local:5000
-            - --insecure-registry=registry-mirror.platform-forgejo-runner.svc.cluster.local:5000
+            - |
+              set -eu
+              CGROUP_PARENT=""
+              CG_PATH=$(sed -n 's/^0:://p' /proc/self/cgroup | head -1)
+              POD_SLICE=$(dirname "$CG_PATH")
+              if [ -n "$CG_PATH" ] && [ "$POD_SLICE" != "/" ] && [ "$POD_SLICE" != "." ] && [ -d "/sys/fs/cgroup$POD_SLICE" ]; then
+                BUILD_CG="/sys/fs/cgroup$POD_SLICE/docker-builds"
+                mkdir -p "$BUILD_CG"
+                echo "+cpu +memory +pids" > "$BUILD_CG/cgroup.subtree_control" 2>/dev/null || true
+                # ジョブ (ビルド) 用の上限。18GiB。
+                echo 19327352832 > "$BUILD_CG/memory.max" 2>/dev/null || true
+                CGROUP_PARENT="$POD_SLICE/docker-builds"
+              fi
+              exec dockerd-entrypoint.sh \
+                --host=tcp://0.0.0.0:2375 \
+                --host=unix:///var/run/docker.sock \
+                --tls=false \
+                --default-address-pool=base=10.200.0.0/14,size=24 \
+                --registry-mirror=http://registry-mirror.platform-forgejo-runner.svc.cluster.local:5000 \
+                --insecure-registry=registry-mirror.platform-forgejo-runner.svc.cluster.local:5000 \
+                ${CGROUP_PARENT:+--cgroup-parent=$CGROUP_PARENT}
           env:
             - name: DOCKER_TLS_CERTDIR
               value: ""
@@ -106,26 +127,23 @@ spec:
             privileged: true
           resources:
             # requests は小さくし、確実にスケジュールできるようにする。
-            # limits (8 CPU / 12Gi) が実際のビルドに使える上限。全ノードのメモリ
-            # requests が 95% 超のため、大きな request ではどこにも配置できない。
-            # (並列の重い Gradle ビルドで dind が飽和し docker exec が無言で落ちるため、
-            #  capacity 4 と合わせて上限を上げる)
+            # 全ノードのメモリ requests が 95% 超のため、大きな request では
+            # どこにも配置できない。
             requests:
               cpu: 100m
               memory: 256Mi
             limits:
-              # dind は全ジョブ共有。12Gi では並列4ジョブで1ジョブ3Gi程度しか
-              # 使えないため、MySQL service の health check が5分間 healthy に
-              # ならず (2026-12-06 keruta run 2381)、kinfra の gradle が
-              # SIGKILL で落ちる (run 2377/2378) ことがあった。
-              # worker3 は65Gi中27Gi使用 (42%) で余裕がある。
+              # ジョブコンテナ (docker-builds cgroup) は別枠で 18GiB。
+              # この container 自身 (dockerd / containerd) は実測 0.7GiB 以下なので 3GiB。
+              # 合計 21GiB に抑え、worker3 (64GiB、他 workload が ~34GiB) で
+              # earlyoom (avail 10% = 6.4GiB) を踏まない余裕を残す。
               # cpu は 12 コア中 6 に抑える。2026-12-10 に dind の重いビルド
               # (java 413% + wasm-opt 126%) が worker3 の 12 コアを占め、
               # kubelet がノード status を投稿できず NotReady になった
               # (dev の kivra が 33 分 Pending)。残りの 6 コアを kubelet と
               # ホスト側の常駐処理 (Paper / MariaDB) に残す。
               cpu: "6"
-              memory: 24Gi
+              memory: 3Gi
           volumeMounts:
             - name: docker-data
               mountPath: /var/lib/docker
