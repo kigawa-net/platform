@@ -91,8 +91,9 @@ spec:
                 BUILD_CG="/sys/fs/cgroup$POD_SLICE/docker-builds"
                 mkdir -p "$BUILD_CG"
                 echo "+cpu +memory +pids" > "$BUILD_CG/cgroup.subtree_control" 2>/dev/null || true
-                # dryrun ジョブ用の上限。2GiB。
+                # dryrun ジョブ用の上限。2GiB / 1 コア。
                 echo 2147483648 > "$BUILD_CG/memory.max" 2>/dev/null || true
+                echo 100000 100000 > "$BUILD_CG/cpu.max" 2>/dev/null || true
                 CGROUP_PARENT="$POD_SLICE/docker-builds"
               fi
               exec dockerd-entrypoint.sh \

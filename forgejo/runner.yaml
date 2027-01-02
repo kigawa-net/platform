@@ -110,6 +110,10 @@ spec:
                 echo "+cpu +memory +pids" > "$BUILD_CG/cgroup.subtree_control" 2>/dev/null || true
                 # ジョブ (ビルド) 用の上限。18GiB。
                 echo 19327352832 > "$BUILD_CG/memory.max" 2>/dev/null || true
+                # CPU も container の limit はジョブに効かない (cgroup 外れのため)。
+                # 6 コアに制限し、kubelet / ホスト側処理用に 6 コア残す
+                # (2026-12-10 に全 12 コア占有で kubelet が NotReady になった)。
+                echo 600000 100000 > "$BUILD_CG/cpu.max" 2>/dev/null || true
                 CGROUP_PARENT="$POD_SLICE/docker-builds"
               fi
               exec dockerd-entrypoint.sh \
@@ -137,11 +141,11 @@ spec:
               # この container 自身 (dockerd / containerd) は実測 0.7GiB 以下なので 3GiB。
               # 合計 21GiB に抑え、worker3 (64GiB、他 workload が ~34GiB) で
               # earlyoom (avail 10% = 6.4GiB) を踏まない余裕を残す。
-              # cpu は 12 コア中 6 に抑える。2026-12-10 に dind の重いビルド
-              # (java 413% + wasm-opt 126%) が worker3 の 12 コアを占め、
-              # kubelet がノード status を投稿できず NotReady になった
-              # (dev の kivra が 33 分 Pending)。残りの 6 コアを kubelet と
-              # ホスト側の常駐処理 (Paper / MariaDB) に残す。
+              # cpu は 12 コア中 6 に抑える (ジョブ側は docker-builds の cpu.max で 6 コア)。
+              # 2026-12-10 に dind の重いビルド (java 413% + wasm-opt 126%) が
+              # worker3 の 12 コアを占め、kubelet がノード status を投稿できず
+              # NotReady になった (dev の kivra が 33 分 Pending)。
+              # 残りの 6 コアを kubelet とホスト側の常駐処理 (Paper / MariaDB) に残す。
               cpu: "6"
               memory: 3Gi
           volumeMounts:
