@@ -232,6 +232,17 @@ spec:
                   sleep 3600
                 done
               ) &
+              # キャンセル・強制終了されたジョブは、act キャッシュの git リポジトリに
+              # shallow.lock などを残す。そのままだと以後の git fetch が
+              # "Unable to create ... shallow.lock: File exists" で失敗し、
+              # そのワークフローが waiting to run のまま詰まる。
+              # 15 分以上経過したロックは古いとみなして 5 分ごとに消す。
+              (
+                while true; do
+                  sleep 300
+                  find /data/.cache/act -name '*.lock' -mmin +15 -exec rm -f {} + 2>/dev/null || true
+                done
+              ) &
               exec forgejo-runner daemon --config "$CONFIG_FILE"
           env:
             - name: GITEA_INSTANCE_URL
